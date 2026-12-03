@@ -262,7 +262,10 @@ async function listPackageFiles(root: string, dir = ""): Promise<string[]> {
 export async function packHostPackage(
   hostPackageRoot: string,
 ): Promise<Buffer> {
-  const chunks: Buffer[] = [];
+  const chunks: Uint8Array[] = [];
+  // tar v8: create() with no file option returns a web ReadableStream.
+  // Set modes on the WriteEntry (onWriteEntry) rather than mutating the
+  // lstat object in filter, which v8 does not promise to reuse.
   const archive = createTar(
     {
       cwd: hostPackageRoot,
@@ -270,20 +273,16 @@ export async function packHostPackage(
       mtime: NPM_PACK_MTIME,
       portable: true,
       prefix: "package",
-      // Windows has no exec bit, so set every mode explicitly. This relies on
-      // node-tar reusing this stat object; the mode test in
-      // host-artifact.test.ts catches it if a tar update changes that.
-      filter: (path, stat) => {
+      onWriteEntry: (entry) => {
+        const path = entry.path.replaceAll("\\", "/").replace(/^package\//, "");
         const executable =
-          HOST_EXECUTABLES.has(path.replaceAll("\\", "/")) ||
-          (stat.mode! & 0o111) !== 0;
-        stat.mode = (stat.mode! & ~0o7777) | (executable ? 0o755 : 0o644);
-        return true;
+          HOST_EXECUTABLES.has(path) || ((entry.mode ?? 0) & 0o111) !== 0;
+        entry.mode = ((entry.mode ?? 0) & ~0o7777) | (executable ? 0o755 : 0o644);
       },
     },
     await listPackageFiles(hostPackageRoot),
   );
-  for await (const chunk of archive) chunks.push(chunk as Buffer);
+  for await (const chunk of archive) chunks.push(chunk);
   return Buffer.concat(chunks);
 }
 

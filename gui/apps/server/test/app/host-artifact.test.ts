@@ -115,7 +115,7 @@ async function packedEntries(
   const entries: Record<string, string> = {};
   await list({
     file,
-    onReadEntry: (entry) => {
+    onEntry: (entry) => {
       entries[entry.path] = (entry.mode ?? 0).toString(8);
     },
   });
